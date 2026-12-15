@@ -1453,7 +1453,7 @@ function undoLastTransaction() {
                     inventory = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
                     logs = [];
                     lastTransactionId = null;
-                    saveData(true);
+                    saveData();
                     renderAll();
                     showToast('info', 'Data Direset', 'Daftar stok dikembalikan ke data awal.', false);
                 }
