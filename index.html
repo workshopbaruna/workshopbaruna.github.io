@@ -540,7 +540,7 @@
             closeInstallGuideModal();
         }
 
-        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw1wnyB2h4gLU2zhaFgHEJQEMB_kXI2smXhk96OloffhuwJxWj9Eo2oKjqU3p7Hx7VV/exec";
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx69dzY2wBj6LfQ045aAORz2wyiPl0h18Pkdqx7RfojIM2X7gzi4jG7pX9xDlyXM_j6/exec"
 
 // ==================== PENYIMPANAN & RENDER UTAMA ====================
 function loadData() {
@@ -1453,7 +1453,7 @@ function undoLastTransaction() {
                     inventory = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
                     logs = [];
                     lastTransactionId = null;
-                    saveData();
+                    saveData(true);
                     renderAll();
                     showToast('info', 'Data Direset', 'Daftar stok dikembalikan ke data awal.', false);
                 }
