@@ -548,205 +548,602 @@
             closeInstallGuideModal();
         }
 
-        // ==================== PENYIMPANAN & RENDER UTAMA ====================
-        function loadData() {
-            try {
-                const savedItems = localStorage.getItem(STORAGE_KEY_ITEMS);
-                const savedLogs = localStorage.getItem(STORAGE_KEY_LOGS);
+        const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw1wnyB2h4gLU2zhaFgHEJQEMB_kXI2smXhk96OloffhuwJxWj9Eo2oKjqU3p7Hx7VV/exec";
 
-                inventory = savedItems ? JSON.parse(savedItems) : JSON.parse(JSON.stringify(DEFAULT_ITEMS));
-                logs = savedLogs ? JSON.parse(savedLogs) : [];
-                if (!savedItems) saveData();
-            } catch (e) {
-                inventory = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
-                logs = [];
-            }
+// ==================== PENYIMPANAN & RENDER UTAMA ====================
+function loadData() {
+    try {
+        const savedItems = localStorage.getItem(STORAGE_KEY_ITEMS);
+        const savedLogs = localStorage.getItem(STORAGE_KEY_LOGS);
+
+        inventory = savedItems ? JSON.parse(savedItems) : JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+        logs = savedLogs ? JSON.parse(savedLogs) : [];
+        if (!savedItems) saveData(false);
+    } catch (e) {
+        inventory = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+        logs = [];
+    }
+
+    syncFromCloud();
+}
+
+async function syncFromCloud() {
+    if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.startsWith("GANTI_")) return;
+    try {
+        const res = await fetch(APPS_SCRIPT_URL, { cache: "no-store" });
+        const result = await res.json();
+        if (result && result.ok && Array.isArray(result.items)) {
+            inventory = result.items;
+            logs = Array.isArray(result.logs) ? result.logs : [];
+            localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(inventory));
+            localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs));
+            renderAll();
+        }
+    } catch (e) {
+        // Tetap memakai cache lokal jika jaringan/Apps Script sedang bermasalah
+    }
+}
+
+async function saveData(pushToCloud = true) {
+    try {
+        localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(inventory));
+        localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs));
+    } catch (e) {}
+
+    if (!pushToCloud || !APPS_SCRIPT_URL || APPS_SCRIPT_URL.startsWith("GANTI_")) return;
+
+    try {
+        await fetch(APPS_SCRIPT_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                type: "sync_all",
+                items: inventory,
+                logs: logs
+            })
+        });
+    } catch (e) {
+        showToast("error", "Gagal Sinkron ke Sheets", "Perubahan tersimpan di HP/laptop ini, cek koneksi internet.", false);
+    }
+}
+
+function renderAll() {
+    updateDashboardStats();
+    updateCategoryFilterOptions();
+    renderInventory();
+    renderLogs();
+    if (typeof lucide !== "undefined") {
+        lucide.createIcons();
+    }
+}
+
+function updateDashboardStats() {
+    const totalItems = inventory.length;
+    const totalStock = inventory.reduce((sum, item) => sum + item.stock, 0);
+    const lowStockCount = inventory.filter(item => item.stock <= item.minStock).length;
+
+    document.getElementById("stat-total-items").textContent = totalItems;
+    document.getElementById("stat-total-stock").textContent = totalStock;
+    document.getElementById("stat-low-stock").textContent = lowStockCount;
+}
+
+function updateCategoryFilterOptions() {
+    const select = document.getElementById("filter-category");
+    const currentVal = select.value;
+    const categories = [...new Set(inventory.map(i => i.category).filter(Boolean))].sort();
+
+    select.innerHTML = `<option value="ALL">Semua Kategori</option>` +
+        categories.map(cat => `<option value="${escapeHTML(cat)}">${escapeHTML(cat)}</option>`).join("");
+
+    if (categories.includes(currentVal)) {
+        select.value = currentVal;
+    }
+}
+
+function renderInventory() {
+    const grid = document.getElementById("inventory-grid");
+    const searchQuery = document.getElementById("search-inventory").value.toLowerCase().trim();
+    const categoryFilter = document.getElementById("filter-category").value;
+    const statusFilter = document.getElementById("filter-status").value;
+
+    const filtered = inventory.filter(item => {
+        const matchesSearch = item.name.toLowerCase().includes(searchQuery) ||
+                              item.sku.toLowerCase().includes(searchQuery) ||
+                              (item.category && item.category.toLowerCase().includes(searchQuery));
+        if (!matchesSearch) return false;
+
+        if (categoryFilter !== "ALL" && item.category !== categoryFilter) return false;
+
+        if (statusFilter === "EMPTY") return item.stock === 0;
+        if (statusFilter === "LOW") return item.stock > 0 && item.stock <= item.minStock;
+        if (statusFilter === "SAFE") return item.stock > item.minStock;
+        return true;
+    });
+
+    if (filtered.length === 0) {
+        grid.innerHTML = `
+            <div class="col-span-full py-12 px-4 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                <p class="text-sm font-medium text-slate-500">Tidak ada barang yang cocok dengan pencarian atau filter.</p>
+            </div>
+        `;
+        return;
+    }
+
+    grid.innerHTML = filtered.map(item => {
+        const isOutOfStock = item.stock === 0;
+        const isLowStock = item.stock > 0 && item.stock <= item.minStock;
+
+        let statusBadge = "";
+        let stockColorClass = "text-emerald-600";
+        if (isOutOfStock) {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">Stok Habis</span>`;
+            stockColorClass = "text-rose-600";
+        } else if (isLowStock) {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Menipis (Min ${item.minStock})</span>`;
+            stockColorClass = "text-amber-600";
+        } else {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">Tersedia</span>`;
         }
 
-        function saveData() {
-            try {
-                localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(inventory));
-                localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs));
-            } catch (e) {}
-        }
-
-        function renderAll() {
-            updateDashboardStats();
-            updateCategoryFilterOptions();
-            renderInventory();
-            renderLogs();
-            if (typeof lucide !== 'undefined') {
-                lucide.createIcons();
-            }
-        }
-
-        function updateDashboardStats() {
-            const totalItems = inventory.length;
-            const totalStock = inventory.reduce((sum, item) => sum + item.stock, 0);
-            const lowStockCount = inventory.filter(item => item.stock <= item.minStock).length;
-
-            document.getElementById('stat-total-items').textContent = totalItems;
-            document.getElementById('stat-total-stock').textContent = totalStock;
-            document.getElementById('stat-low-stock').textContent = lowStockCount;
-        }
-
-        function updateCategoryFilterOptions() {
-            const select = document.getElementById('filter-category');
-            const currentVal = select.value;
-            const categories = [...new Set(inventory.map(i => i.category).filter(Boolean))].sort();
-
-            select.innerHTML = `<option value="ALL">Semua Kategori</option>` +
-                categories.map(cat => `<option value="${escapeHTML(cat)}">${escapeHTML(cat)}</option>`).join('');
-
-            if (categories.includes(currentVal)) {
-                select.value = currentVal;
-            }
-        }
-
-        function renderInventory() {
-            const grid = document.getElementById('inventory-grid');
-            const searchQuery = document.getElementById('search-inventory').value.toLowerCase().trim();
-            const categoryFilter = document.getElementById('filter-category').value;
-            const statusFilter = document.getElementById('filter-status').value;
-
-            const filtered = inventory.filter(item => {
-                const matchesSearch = item.name.toLowerCase().includes(searchQuery) ||
-                                      item.sku.toLowerCase().includes(searchQuery) ||
-                                      (item.category && item.category.toLowerCase().includes(searchQuery));
-                if (!matchesSearch) return false;
-
-                if (categoryFilter !== 'ALL' && item.category !== categoryFilter) return false;
-
-                if (statusFilter === 'EMPTY') return item.stock === 0;
-                if (statusFilter === 'LOW') return item.stock > 0 && item.stock <= item.minStock;
-                if (statusFilter === 'SAFE') return item.stock > item.minStock;
-                return true;
-            });
-
-            if (filtered.length === 0) {
-                grid.innerHTML = `
-                    <div class="col-span-full py-12 px-4 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                        <p class="text-sm font-medium text-slate-500">Tidak ada barang yang cocok dengan pencarian atau filter.</p>
-                    </div>
-                `;
-                return;
-            }
-
-            grid.innerHTML = filtered.map(item => {
-                const isOutOfStock = item.stock === 0;
-                const isLowStock = item.stock > 0 && item.stock <= item.minStock;
-
-                let statusBadge = '';
-                let stockColorClass = 'text-emerald-600';
-                if (isOutOfStock) {
-                    statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">Stok Habis</span>`;
-                    stockColorClass = 'text-rose-600';
-                } else if (isLowStock) {
-                    statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Menipis (Min ${item.minStock})</span>`;
-                    stockColorClass = 'text-amber-600';
-                } else {
-                    statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">Tersedia</span>`;
-                }
-
-                return `
-                    <div class="bg-white border border-slate-200 hover:border-indigo-200 rounded-2xl p-4 flex flex-col justify-between gap-4 shadow-2xs transition">
-                        <!-- Bagian Atas: Kode, Kategori, Edit/Hapus -->
-                        <div class="space-y-2">
-                            <div class="flex items-center justify-between gap-2">
-                                <div class="flex items-center gap-1.5 min-w-0">
-                                    <span class="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md shrink-0">${escapeHTML(item.sku)}</span>
-                                    <span class="text-[11px] text-slate-500 truncate">${escapeHTML(item.category || 'Umum')}</span>
-                                </div>
-                                <div class="flex items-center gap-1 shrink-0">
-                                    <button onclick="openEditModal('${escapeHTML(item.sku)}')" title="Edit Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
-                                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-                                    </button>
-                                    <button onclick="deleteItem('${escapeHTML(item.sku)}')" title="Hapus Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
-                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                                    </button>
-                                </div>
-                            </div>
-
-                            <h3 class="text-base font-bold text-slate-900 leading-snug line-clamp-2">${escapeHTML(item.name)}</h3>
+        return `
+            <div class="bg-white border border-slate-200 hover:border-indigo-200 rounded-2xl p-4 flex flex-col justify-between gap-4 shadow-2xs transition">
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md shrink-0">${escapeHTML(item.sku)}</span>
+                            <span class="text-[11px] text-slate-500 truncate">${escapeHTML(item.category || "Umum")}</span>
                         </div>
-
-                        <!-- Bagian Tengah: Sisa Stok & Status -->
-                        <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 flex items-center justify-between border border-slate-100">
-                            <div>
-                                <p class="text-[11px] font-medium text-slate-500">Sisa Stok</p>
-                                <div class="flex items-baseline gap-1">
-                                    <span class="text-2xl font-extrabold ${stockColorClass}">${item.stock}</span>
-                                    <span class="text-xs text-slate-500 font-medium">unit</span>
-                                </div>
-                            </div>
-                            <div>${statusBadge}</div>
-                        </div>
-
-                        <!-- Bagian Bawah: Tombol Utama Ambil Barang (-1) & Tambah (+1) -->
-                        <div class="flex items-center gap-2 pt-0.5">
-                            <button type="button" 
-                                onclick="adjustStock('${escapeHTML(item.sku)}', 'OUT')" 
-                                ${isOutOfStock ? 'disabled' : ''}
-                                class="flex-1 py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition ${
-                                    isOutOfStock 
-                                        ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
-                                        : 'bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white shadow-xs cursor-pointer'
-                                }">
-                                <i data-lucide="minus-circle" class="w-4 h-4"></i>
-                                <span>${isOutOfStock ? 'Stok Habis' : 'Ambil Barang (-1)'}</span>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button onclick="openEditModal('${escapeHTML(item.sku)}')" title="Edit Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                             </button>
-
-                            <button type="button" 
-                                onclick="adjustStock('${escapeHTML(item.sku)}', 'IN')" 
-                                title="Tambah Stok (+1)"
-                                class="py-3 px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-[0.98] text-emerald-700 border border-emerald-200 font-bold text-sm flex items-center justify-center gap-1 transition cursor-pointer">
-                                <i data-lucide="plus" class="w-4 h-4"></i>
-                                <span>1</span>
+                            <button onclick="deleteItem('${escapeHTML(item.sku)}')" title="Hapus Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                             </button>
                         </div>
                     </div>
-                `;
-            }).join('');
+
+                    <h3 class="text-base font-bold text-slate-900 leading-snug line-clamp-2">${escapeHTML(item.name)}</h3>
+                </div>
+
+                <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 flex items-center justify-between border border-slate-100">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-500">Sisa Stok</p>
+                        <div class="flex items-baseline gap-1">
+                            <span class="text-2xl font-extrabold ${stockColorClass}">${item.stock}</span>
+                            <span class="text-xs text-slate-500 font-medium">unit</span>
+                        </div>
+                    </div>
+                    <div>${statusBadge}</div>
+                </div>
+
+                <div class="flex items-center gap-2 pt-0.5">
+                    <button type="button"
+                        onclick="adjustStock('${escapeHTML(item.sku)}', 'OUT')"
+                        ${isOutOfStock ? "disabled" : ""}
+                        class="flex-1 py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition ${
+                            isOutOfStock
+                                ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                                : "bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white shadow-xs cursor-pointer"
+                        }">
+                        <i data-lucide="minus-circle" class="w-4 h-4"></i>
+                        <span>${isOutOfStock ? "Stok Habis" : "Ambil Barang (-1)"}</span>
+                    </button>
+
+                    <button type="button"
+                        onclick="adjustStock('${escapeHTML(item.sku)}', 'IN')"
+                        title="Tambah Stok (+1)"
+                        class="py-3 px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-[0.98] text-emerald-700 border border-emerald-200 font-bold text-sm flex items-center justify-center gap-1 transition cursor-pointer">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>1</span>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join("");
+}
+
+function renderLogs() {
+    const tbody = document.getElementById("logs-table-body");
+
+    if (logs.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="5" class="py-8 px-4 text-center text-slate-400 text-xs">
+                    Belum ada transaksi pengambilan atau penambahan stok.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = logs.slice(0, 60).map(log => {
+        const dateObj = new Date(log.timestamp);
+        const timeStr = isNaN(dateObj.getTime())
+            ? String(log.timestamp)
+            : dateObj.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        const isOut = log.action === "OUT";
+
+        return `
+            <tr class="hover:bg-slate-50/80">
+                <td class="py-3 px-3.5 text-slate-500 font-mono text-xs whitespace-nowrap">${timeStr}</td>
+                <td class="py-3 px-3.5">
+                    <span class="font-semibold text-slate-900 block">${escapeHTML(log.name)}</span>
+                    <span class="text-[11px] font-mono text-slate-400">${escapeHTML(log.sku)}</span>
+                </td>
+                <td class="py-3 px-3.5 whitespace-nowrap">
+                    ${isOut
+                        ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-rose-100 text-rose-700">-1 Ambil</span>`
+                        : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700">+1 Tambah</span>`
+                    }
+                </td>
+                <td class="py-3 px-3.5 text-xs text-slate-600 whitespace-nowrap">${escapeHTML(log.taker || "-")}</td>
+                <td class="py-3 px-3.5 text-right font-extrabold text-slate-900">${log.remainingStock}</td>
+            </tr>
+        `;
+    }).join("");
+}
+
+// ==================== LOGIKA PENGURANGAN & PENAMBAHAN STOK MANUAL ====================
+function adjustStock(sku, actionType) {
+    const item = inventory.find(i => i.sku === sku);
+    if (!item) return;
+
+    if (actionType === "OUT" && item.stock <= 0) {
+        showToast("error", "Stok Habis", `Stok ${item.name} sudah 0 unit.`, false);
+        return;
+    }
+
+    const delta = actionType === "OUT" ? -1 : 1;
+    item.stock += delta;
+
+    const takerInput = document.getElementById("global-taker-name");
+    const takerName = takerInput ? takerInput.value.trim() : "";
+
+    const txId = "TX-" + Date.now();
+    const logEntry = {
+        id: txId,
+        timestamp: new Date().toISOString(),
+        sku: item.sku,
+        name: item.name,
+        action: actionType,
+        delta: delta,
+        remainingStock: item.stock,
+        taker: takerName || "Pengguna"
+    };
+
+    logs.unshift(logEntry);
+    lastTransactionId = txId;
+
+    saveData(true);
+    renderAll();
+
+    if (actionType === "OUT") {
+        const lowNote = item.stock <= item.minStock ? " (Stok menipis!)" : "";
+        showToast("out", `Diambil (-1): ${item.name}`, `Sisa stok sekarang ${item.stock} unit${lowNote}.`, true);
+    } else {
+        showToast("in", `Ditambah (+1): ${item.name}`, `Total stok sekarang ${item.stock} unit.`, true);
+    }
+}
+
+function undoLastTransaction() {
+    if (!lastTransactionId) return;
+
+    const txIndex = logs.findIndex(l => l.id === lastTransactionId);
+    if (txIndex === -1) return;
+
+    const tx = logs[txIndex];
+    const item = inventory.find(i => i.sku === tx.sku);
+    if (item) {
+        item.stock -= tx.delta;
+        if (item.stock < 0) item.stock = 0;
+    }
+
+    logs.splice(txIndex, 1);
+    lastTransactionId = null;
+
+    saveData(true);
+    renderAll();
+
+    showToast("info", "Tindakan Dibatalkan", `Stok ${tx.name} dikembalikan ke jumlah sebelumnya.`, false);
+}
+// ==================== PENYIMPANAN & RENDER UTAMA ====================
+function loadData() {
+    try {
+        const savedItems = localStorage.getItem(STORAGE_KEY_ITEMS);
+        const savedLogs = localStorage.getItem(STORAGE_KEY_LOGS);
+
+        inventory = savedItems ? JSON.parse(savedItems) : JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+        logs = savedLogs ? JSON.parse(savedLogs) : [];
+        if (!savedItems) saveData(false);
+    } catch (e) {
+        inventory = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+        logs = [];
+    }
+
+    syncFromCloud();
+}
+
+async function syncFromCloud() {
+    if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.startsWith("GANTI_")) return;
+    try {
+        const res = await fetch(APPS_SCRIPT_URL, { cache: "no-store" });
+        const result = await res.json();
+        if (result && result.ok && Array.isArray(result.items)) {
+            inventory = result.items;
+            logs = Array.isArray(result.logs) ? result.logs : [];
+            localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(inventory));
+            localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs));
+            renderAll();
+        }
+    } catch (e) {
+        // Tetap memakai cache lokal jika jaringan/Apps Script sedang bermasalah
+    }
+}
+
+async function saveData(pushToCloud = true) {
+    try {
+        localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(inventory));
+        localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs));
+    } catch (e) {}
+
+    if (!pushToCloud || !APPS_SCRIPT_URL || APPS_SCRIPT_URL.startsWith("GANTI_")) return;
+
+    try {
+        await fetch(APPS_SCRIPT_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                type: "sync_all",
+                items: inventory,
+                logs: logs
+            })
+        });
+    } catch (e) {
+        showToast("error", "Gagal Sinkron ke Sheets", "Perubahan tersimpan di HP/laptop ini, cek koneksi internet.", false);
+    }
+}
+
+function renderAll() {
+    updateDashboardStats();
+    updateCategoryFilterOptions();
+    renderInventory();
+    renderLogs();
+    if (typeof lucide !== "undefined") {
+        lucide.createIcons();
+    }
+}
+
+function updateDashboardStats() {
+    const totalItems = inventory.length;
+    const totalStock = inventory.reduce((sum, item) => sum + item.stock, 0);
+    const lowStockCount = inventory.filter(item => item.stock <= item.minStock).length;
+
+    document.getElementById("stat-total-items").textContent = totalItems;
+    document.getElementById("stat-total-stock").textContent = totalStock;
+    document.getElementById("stat-low-stock").textContent = lowStockCount;
+}
+
+function updateCategoryFilterOptions() {
+    const select = document.getElementById("filter-category");
+    const currentVal = select.value;
+    const categories = [...new Set(inventory.map(i => i.category).filter(Boolean))].sort();
+
+    select.innerHTML = `<option value="ALL">Semua Kategori</option>` +
+        categories.map(cat => `<option value="${escapeHTML(cat)}">${escapeHTML(cat)}</option>`).join("");
+
+    if (categories.includes(currentVal)) {
+        select.value = currentVal;
+    }
+}
+
+function renderInventory() {
+    const grid = document.getElementById("inventory-grid");
+    const searchQuery = document.getElementById("search-inventory").value.toLowerCase().trim();
+    const categoryFilter = document.getElementById("filter-category").value;
+    const statusFilter = document.getElementById("filter-status").value;
+
+    const filtered = inventory.filter(item => {
+        const matchesSearch = item.name.toLowerCase().includes(searchQuery) ||
+                              item.sku.toLowerCase().includes(searchQuery) ||
+                              (item.category && item.category.toLowerCase().includes(searchQuery));
+        if (!matchesSearch) return false;
+
+        if (categoryFilter !== "ALL" && item.category !== categoryFilter) return false;
+
+        if (statusFilter === "EMPTY") return item.stock === 0;
+        if (statusFilter === "LOW") return item.stock > 0 && item.stock <= item.minStock;
+        if (statusFilter === "SAFE") return item.stock > item.minStock;
+        return true;
+    });
+
+    if (filtered.length === 0) {
+        grid.innerHTML = `
+            <div class="col-span-full py-12 px-4 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                <p class="text-sm font-medium text-slate-500">Tidak ada barang yang cocok dengan pencarian atau filter.</p>
+            </div>
+        `;
+        return;
+    }
+
+    grid.innerHTML = filtered.map(item => {
+        const isOutOfStock = item.stock === 0;
+        const isLowStock = item.stock > 0 && item.stock <= item.minStock;
+
+        let statusBadge = "";
+        let stockColorClass = "text-emerald-600";
+        if (isOutOfStock) {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">Stok Habis</span>`;
+            stockColorClass = "text-rose-600";
+        } else if (isLowStock) {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Menipis (Min ${item.minStock})</span>`;
+            stockColorClass = "text-amber-600";
+        } else {
+            statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">Tersedia</span>`;
         }
 
-        function renderLogs() {
-            const tbody = document.getElementById('logs-table-body');
+        return `
+            <div class="bg-white border border-slate-200 hover:border-indigo-200 rounded-2xl p-4 flex flex-col justify-between gap-4 shadow-2xs transition">
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md shrink-0">${escapeHTML(item.sku)}</span>
+                            <span class="text-[11px] text-slate-500 truncate">${escapeHTML(item.category || "Umum")}</span>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button onclick="openEditModal('${escapeHTML(item.sku)}')" title="Edit Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button onclick="deleteItem('${escapeHTML(item.sku)}')" title="Hapus Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
 
-            if (logs.length === 0) {
-                tbody.innerHTML = `
-                    <tr>
-                        <td colspan="5" class="py-8 px-4 text-center text-slate-400 text-xs">
-                            Belum ada transaksi pengambilan atau penambahan stok.
-                        </td>
-                    </tr>
-                `;
-                return;
-            }
+                    <h3 class="text-base font-bold text-slate-900 leading-snug line-clamp-2">${escapeHTML(item.name)}</h3>
+                </div>
 
-            tbody.innerHTML = logs.slice(0, 60).map(log => {
-                const dateObj = new Date(log.timestamp);
-                const timeStr = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                const isOut = log.action === 'OUT';
+                <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 flex items-center justify-between border border-slate-100">
+                    <div>
+                        <p class="text-[11px] font-medium text-slate-500">Sisa Stok</p>
+                        <div class="flex items-baseline gap-1">
+                            <span class="text-2xl font-extrabold ${stockColorClass}">${item.stock}</span>
+                            <span class="text-xs text-slate-500 font-medium">unit</span>
+                        </div>
+                    </div>
+                    <div>${statusBadge}</div>
+                </div>
 
-                return `
-                    <tr class="hover:bg-slate-50/80">
-                        <td class="py-3 px-3.5 text-slate-500 font-mono text-xs whitespace-nowrap">${timeStr}</td>
-                        <td class="py-3 px-3.5">
-                            <span class="font-semibold text-slate-900 block">${escapeHTML(log.name)}</span>
-                            <span class="text-[11px] font-mono text-slate-400">${escapeHTML(log.sku)}</span>
-                        </td>
-                        <td class="py-3 px-3.5 whitespace-nowrap">
-                            ${isOut 
-                                ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-rose-100 text-rose-700">-1 Ambil</span>`
-                                : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700">+1 Tambah</span>`
-                            }
-                        </td>
-                        <td class="py-3 px-3.5 text-xs text-slate-600 whitespace-nowrap">${escapeHTML(log.taker || '-')}</td>
-                        <td class="py-3 px-3.5 text-right font-extrabold text-slate-900">${log.remainingStock}</td>
-                    </tr>
-                `;
-            }).join('');
-        }
+                <div class="flex items-center gap-2 pt-0.5">
+                    <button type="button"
+                        onclick="adjustStock('${escapeHTML(item.sku)}', 'OUT')"
+                        ${isOutOfStock ? "disabled" : ""}
+                        class="flex-1 py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition ${
+                            isOutOfStock
+                                ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                                : "bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white shadow-xs cursor-pointer"
+                        }">
+                        <i data-lucide="minus-circle" class="w-4 h-4"></i>
+                        <span>${isOutOfStock ? "Stok Habis" : "Ambil Barang (-1)"}</span>
+                    </button>
+
+                    <button type="button"
+                        onclick="adjustStock('${escapeHTML(item.sku)}', 'IN')"
+                        title="Tambah Stok (+1)"
+                        class="py-3 px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-[0.98] text-emerald-700 border border-emerald-200 font-bold text-sm flex items-center justify-center gap-1 transition cursor-pointer">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>1</span>
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join("");
+}
+
+function renderLogs() {
+    const tbody = document.getElementById("logs-table-body");
+
+    if (logs.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="5" class="py-8 px-4 text-center text-slate-400 text-xs">
+                    Belum ada transaksi pengambilan atau penambahan stok.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = logs.slice(0, 60).map(log => {
+        const dateObj = new Date(log.timestamp);
+        const timeStr = isNaN(dateObj.getTime())
+            ? String(log.timestamp)
+            : dateObj.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        const isOut = log.action === "OUT";
+
+        return `
+            <tr class="hover:bg-slate-50/80">
+                <td class="py-3 px-3.5 text-slate-500 font-mono text-xs whitespace-nowrap">${timeStr}</td>
+                <td class="py-3 px-3.5">
+                    <span class="font-semibold text-slate-900 block">${escapeHTML(log.name)}</span>
+                    <span class="text-[11px] font-mono text-slate-400">${escapeHTML(log.sku)}</span>
+                </td>
+                <td class="py-3 px-3.5 whitespace-nowrap">
+                    ${isOut
+                        ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-rose-100 text-rose-700">-1 Ambil</span>`
+                        : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700">+1 Tambah</span>`
+                    }
+                </td>
+                <td class="py-3 px-3.5 text-xs text-slate-600 whitespace-nowrap">${escapeHTML(log.taker || "-")}</td>
+                <td class="py-3 px-3.5 text-right font-extrabold text-slate-900">${log.remainingStock}</td>
+            </tr>
+        `;
+    }).join("");
+}
+
+// ==================== LOGIKA PENGURANGAN & PENAMBAHAN STOK MANUAL ====================
+function adjustStock(sku, actionType) {
+    const item = inventory.find(i => i.sku === sku);
+    if (!item) return;
+
+    if (actionType === "OUT" && item.stock <= 0) {
+        showToast("error", "Stok Habis", `Stok ${item.name} sudah 0 unit.`, false);
+        return;
+    }
+
+    const delta = actionType === "OUT" ? -1 : 1;
+    item.stock += delta;
+
+    const takerInput = document.getElementById("global-taker-name");
+    const takerName = takerInput ? takerInput.value.trim() : "";
+
+    const txId = "TX-" + Date.now();
+    const logEntry = {
+        id: txId,
+        timestamp: new Date().toISOString(),
+        sku: item.sku,
+        name: item.name,
+        action: actionType,
+        delta: delta,
+        remainingStock: item.stock,
+        taker: takerName || "Pengguna"
+    };
+
+    logs.unshift(logEntry);
+    lastTransactionId = txId;
+
+    saveData(true);
+    renderAll();
+
+    if (actionType === "OUT") {
+        const lowNote = item.stock <= item.minStock ? " (Stok menipis!)" : "";
+        showToast("out", `Diambil (-1): ${item.name}`, `Sisa stok sekarang ${item.stock} unit${lowNote}.`, true);
+    } else {
+        showToast("in", `Ditambah (+1): ${item.name}`, `Total stok sekarang ${item.stock} unit.`, true);
+    }
+}
+
+function undoLastTransaction() {
+    if (!lastTransactionId) return;
+
+    const txIndex = logs.findIndex(l => l.id === lastTransactionId);
+    if (txIndex === -1) return;
+
+    const tx = logs[txIndex];
+    const item = inventory.find(i => i.sku === tx.sku);
+    if (item) {
+        item.stock -= tx.delta;
+        if (item.stock < 0) item.stock = 0;
+    }
+
+    logs.splice(txIndex, 1);
+    lastTransactionId = null;
+
+    saveData(true);
+    renderAll();
+
+    showToast("info", "Tindakan Dibatalkan", `Stok ${tx.name} dikembalikan ke jumlah sebelumnya.`, false);
+}
 
         // ==================== LOGIKA PENGURANGAN & PENAMBAHAN STOK MANUAL ====================
         function adjustStock(sku, actionType) {
