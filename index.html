@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>StockMonitor | Aplikasi Pemantau Stok & QR Akses</title>
+    
+    <!-- PWA & Mobile Web App Meta Tags -->
+    <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="StockMonitor">
+    <link id="pwa-manifest-link" rel="manifest" href="">
+    <link id="apple-touch-icon-link" rel="apple-touch-icon" href="">
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Library Generator QR Code (Hanya untuk QR Akses Aplikasi Utama) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        /* Animasi notifikasi toast */
+        @keyframes slideUpFade {
+            0% { transform: translateY(16px); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
+        }
+        .animate-toast {
+            animation: slideUpFade 0.25s ease-out forwards;
+        }
+
+        /* Styling khusus saat mode cetak QR Akses Aplikasi */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #printable-app-qr-area, #printable-app-qr-area * {
+                visibility: visible;
+            }
+            #printable-app-qr-area {
+                position: fixed;
+                left: 50%;
+                top: 40%;
+                transform: translate(-50%, -50%);
+                border: 2px solid #0f172a;
+                padding: 32px;
+                border-radius: 20px;
+                background: #ffffff !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                    <i data-lucide="package-check" class="w-5 h-5"></i>
+                </div>
+                <div class="truncate">
+                    <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight leading-none truncate">StockMonitor</h1>
+                    <p class="text-[11px] sm:text-xs text-slate-500 mt-1 truncate">Pantau & Ambil Stok Barang</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <!-- Tombol QR Akses Aplikasi -->
+                <button onclick="openAppQRModal()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl shadow-xs transition cursor-pointer">
+                    <i data-lucide="qr-code" class="w-4 h-4"></i>
+                    <span>QR Akses Aplikasi</span>
+                </button>
+
+                <!-- Tombol Install Aplikasi ke HP -->
+                <button id="btn-install-pwa" onclick="handleInstallClick()" title="Install ke layar utama HP" class="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs sm:text-sm font-semibold px-2.5 sm:px-3 py-2 rounded-xl transition cursor-pointer">
+                    <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    <span class="hidden md:inline">Install HP</span>
+                </button>
+
+                <!-- Tombol Tambah Barang -->
+                <button onclick="openAddModal()" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl shadow-xs transition cursor-pointer">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Tambah Barang</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Konten Utama -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-6 pb-24">
+
+        <!-- 1. Kartu Ringkasan KPI Stok -->
+        <section aria-label="Ringkasan Stok" class="grid grid-cols-3 gap-3 sm:gap-4">
+            <div class="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <p class="text-[11px] sm:text-xs font-medium text-slate-500">Total Jenis Barang</p>
+                    <p id="stat-total-items" class="text-xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">0</p>
+                </div>
+                <div class="hidden sm:flex w-11 h-11 rounded-xl bg-blue-50 text-blue-600 items-center justify-center shrink-0">
+                    <i data-lucide="layers" class="w-5 h-5"></i>
+                </div>
+            </div>
+
+            <div class="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <p class="text-[11px] sm:text-xs font-medium text-slate-500">Total Unit Tersedia</p>
+                    <p id="stat-total-stock" class="text-xl sm:text-3xl font-extrabold text-emerald-600 mt-0.5">0</p>
+                </div>
+                <div class="hidden sm:flex w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 items-center justify-center shrink-0">
+                    <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                </div>
+            </div>
+
+            <div class="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <p class="text-[11px] sm:text-xs font-medium text-slate-500">Menipis / Habis</p>
+                    <p id="stat-low-stock" class="text-xl sm:text-3xl font-extrabold text-amber-600 mt-0.5">0</p>
+                </div>
+                <div class="hidden sm:flex w-11 h-11 rounded-xl bg-amber-50 text-amber-600 items-center justify-center shrink-0">
+                    <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Daftar Barang & Tombol Ambil Manual -->
+        <section aria-label="Daftar Stok Barang" class="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-6 space-y-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900">Daftar Barang Tersedia</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Tekan tombol <span class="font-semibold text-rose-600">Ambil Barang (-1)</span> setiap kali mengambil 1 unit barang</p>
+                </div>
+
+                <!-- Input Opsional Nama Pengambil -->
+                <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 w-full md:w-72">
+                    <i data-lucide="user" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                    <input type="text" id="global-taker-name" placeholder="Nama pengambil (opsional)..."
+                        class="bg-transparent text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none w-full">
+                </div>
+            </div>
+
+            <!-- Baris Pencarian & Filter -->
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="search-inventory" oninput="renderInventory()" placeholder="Cari nama barang atau kode..."
+                        class="w-full rounded-xl border border-slate-300 pl-9 pr-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div class="flex gap-2">
+                    <select id="filter-category" onchange="renderInventory()"
+                        class="flex-1 sm:w-44 rounded-xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="ALL">Semua Kategori</option>
+                    </select>
+                    <select id="filter-status" onchange="renderInventory()"
+                        class="flex-1 sm:w-40 rounded-xl border border-slate-300 px-3 py-2.5 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <option value="ALL">Semua Status</option>
+                        <option value="SAFE">Stok Aman</option>
+                        <option value="LOW">Stok Menipis</option>
+                        <option value="EMPTY">Stok Habis</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Grid Kartu Barang (Responsif Mobile & Desktop) -->
+            <div id="inventory-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 pt-1">
+                <!-- Diisi via JavaScript -->
+            </div>
+        </section>
+
+        <!-- 3. Log Mutasi Stok Real-Time -->
+        <section aria-label="Log Mutasi Stok" class="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900">Log Mutasi Stok</h2>
+                    <p class="text-xs text-slate-500">Riwayat otomatis setiap pengambilan (-1) dan penambahan (+1) barang</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="exportLogsCSV()" class="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 rounded-xl transition cursor-pointer">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>Ekspor CSV</span>
+                    </button>
+                    <button onclick="confirmResetData()" title="Kembalikan data contoh awal" class="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-medium px-3 py-2 rounded-xl transition cursor-pointer">
+                        <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Reset Demo</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-xl max-h-[320px] overflow-y-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead class="bg-slate-50 sticky top-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                        <tr>
+                            <th class="py-3 px-3.5">Waktu</th>
+                            <th class="py-3 px-3.5">Barang</th>
+                            <th class="py-3 px-3.5">Aksi</th>
+                            <th class="py-3 px-3.5">Pengambil</th>
+                            <th class="py-3 px-3.5 text-right">Sisa Stok</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logs-table-body" class="divide-y divide-slate-100 text-xs sm:text-sm">
+                        <!-- Diisi via JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== FLOATING TOAST NOTIFIKASI + TOMBOL UNDO ==================== -->
+    <div id="toast-container" class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-96 z-40 hidden">
+        <div id="toast-card" class="bg-slate-900 text-white rounded-2xl p-4 shadow-2xl border border-slate-700 flex items-center justify-between gap-3 animate-toast">
+            <div class="flex items-start gap-3 min-w-0">
+                <div id="toast-icon-box" class="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
+                    <i data-lucide="minus-circle" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0">
+                    <p id="toast-title" class="text-sm font-bold text-white truncate">Stok Berkurang (-1)</p>
+                    <p id="toast-desc" class="text-xs text-slate-300 mt-0.5 line-clamp-2">Sisa stok telah diperbarui.</p>
+                </div>
+            </div>
+            <button id="toast-undo-btn" onclick="undoLastTransaction()" class="shrink-0 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold px-3 py-2 rounded-xl transition cursor-pointer">
+                Urungkan
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL 1: QR AKSES APLIKASI (TUNGGAL UNTUK MASUK APLIKASI) ==================== -->
+    <div id="app-qr-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 text-center space-y-4 my-auto">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="qr-code" class="w-5 h-5 text-indigo-600"></i>
+                    <h3 class="text-base font-bold text-slate-900">QR Akses Aplikasi</h3>
+                </div>
+                <button onclick="closeAppQRModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Area Label Cetak QR Akses Aplikasi -->
+            <div id="printable-app-qr-area" class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl p-5 flex flex-col items-center justify-center space-y-3">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-700 bg-indigo-100 px-3 py-1 rounded-full">
+                    Scan Untuk Masuk Aplikasi
+                </span>
+                <div id="app-qrcode-container" class="bg-white p-3.5 rounded-2xl shadow-xs border border-slate-200"></div>
+                <div>
+                    <p class="text-base font-extrabold text-slate-900">StockMonitor</p>
+                    <p class="text-xs text-slate-600 mt-0.5">Arahkan kamera HP untuk membuka aplikasi & ambil stok</p>
+                </div>
+            </div>
+
+            <!-- Pengaturan Alamat URL Aplikasi -->
+            <div class="text-left bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+                <div class="flex items-center justify-between">
+                    <label for="app-qr-url-input" class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Alamat URL Aplikasi</label>
+                    <button type="button" onclick="resetAppQRUrlToCurrent()" class="text-[11px] text-indigo-600 hover:underline font-semibold cursor-pointer">
+                        Gunakan URL Saat Ini
+                    </button>
+                </div>
+                <input type="url" id="app-qr-url-input" oninput="regenerateAppQRCode()" placeholder="https://nama-aplikasi-anda.netlify.app"
+                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                
+                <!-- Peringatan otomatis jika masih dibuka di iframe/preview lokal -->
+                <div id="sandbox-url-warning" class="hidden bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-[11px] text-amber-900 leading-relaxed">
+                    <strong>Catatan Pratinjau:</strong> Anda sedang membuka aplikasi di lingkungan pratinjau/lokal. Unggah file <code>index.html</code> ke hosting (seperti Netlify/GitHub Pages/Vercel) lalu tempel alamat <code>https://...</code> publik Anda di kolom atas sebelum mencetak QR.
+                </div>
+            </div>
+
+            <!-- Tombol Unduh & Cetak -->
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" onclick="downloadAppQRImage()" class="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl transition cursor-pointer">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>Unduh PNG</span>
+                </button>
+                <button type="button" onclick="window.print()" class="inline-flex items-center justify-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl transition cursor-pointer">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Cetak QR Aplikasi</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL 2: TAMBAH / EDIT BARANG ==================== -->
+    <div id="item-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-xl border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 id="item-modal-title" class="text-base sm:text-lg font-bold text-slate-900">Tambah Barang Baru</h3>
+                <button onclick="closeItemModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="item-form" onsubmit="saveItemForm(event)" class="space-y-4">
+                <input type="hidden" id="edit-item-original-sku" value="">
+                <div>
+                    <label for="input-name" class="block text-xs font-semibold text-slate-700 mb-1">Nama Barang</label>
+                    <input type="text" id="input-name" required placeholder="Contoh: Bearing SKF 6205" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="input-sku" class="block text-xs font-semibold text-slate-700 mb-1">Kode / SKU</label>
+                        <div class="flex gap-1.5">
+                            <input type="text" id="input-sku" required placeholder="BRG-006" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <button type="button" onclick="generateRandomSKU()" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition cursor-pointer">Auto</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="input-category" class="block text-xs font-semibold text-slate-700 mb-1">Kategori</label>
+                        <input type="text" id="input-category" placeholder="Contoh: Mekanik" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="input-stock" class="block text-xs font-semibold text-slate-700 mb-1">Stok Tersedia</label>
+                        <input type="number" id="input-stock" required min="0" value="10" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label for="input-min-stock" class="block text-xs font-semibold text-slate-700 mb-1">Batas Minimum</label>
+                        <input type="number" id="input-min-stock" required min="0" value="3" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeItemModal()" class="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition cursor-pointer">Batal</button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer">Simpan Barang</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL 3: PANDUAN INSTALL KE HP (PWA) ==================== -->
+    <div id="install-guide-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                        <i data-lucide="smartphone" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Install ke Layar Utama HP</h3>
+                        <p class="text-[11px] text-slate-500">Akses cepat langsung dari ikon layar HP</p>
+                    </div>
+                </div>
+                <button onclick="closeInstallGuideModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div id="pwa-native-prompt-box" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-center space-y-2.5">
+                <p class="text-xs font-medium text-emerald-900">Perangkat Anda mendukung instalasi otomatis sekali klik!</p>
+                <button type="button" onclick="triggerNativeInstallPrompt()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-xs transition cursor-pointer">
+                    Install Sekarang ke HP
+                </button>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5">
+                <span class="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold">Android (Google Chrome)</span>
+                <ol class="text-xs text-slate-700 space-y-1 list-decimal list-inside">
+                    <li>Pastikan URL situs sudah dibuka di bilah alamat <strong>Chrome</strong>.</li>
+                    <li>Ketuk ikon menu <strong>titik tiga (⋮)</strong> di pojok kanan atas.</li>
+                    <li>Pilih <strong>"Install aplikasi"</strong> atau <strong>"Tambahkan ke Layar utama"</strong>.</li>
+                </ol>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1.5">
+                <span class="inline-block px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 text-[11px] font-bold">iPhone / iPad (Safari)</span>
+                <ol class="text-xs text-slate-700 space-y-1 list-decimal list-inside">
+                    <li>Buka URL situs menggunakan browser <strong>Safari</strong>.</li>
+                    <li>Ketuk ikon <strong>Bagikan (Share)</strong> di bagian bawah layar.</li>
+                    <li>Pilih <strong>"Tambah ke Layar Utama" (Add to Home Screen)</strong>.</li>
+                </ol>
+            </div>
+
+            <button type="button" onclick="closeInstallGuideModal()" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold transition cursor-pointer">
+                Mengerti
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL 4: KONFIRMASI KUSTOM ==================== -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 space-y-4">
+            <h3 id="confirm-title" class="text-lg font-bold text-slate-900">Konfirmasi</h3>
+            <p id="confirm-message" class="text-sm text-slate-600">Apakah Anda yakin?</p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+                    Batal
+                </button>
+                <button id="confirm-yes-btn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer">
+                    Ya, Lanjutkan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== SCRIPT LOGIKA APLIKASI ==================== -->
+    <script>
+        const STORAGE_KEY_ITEMS = 'manual_stock_inventory_v1';
+        const STORAGE_KEY_LOGS = 'manual_stock_logs_v1';
+        const STORAGE_KEY_APP_URL = 'manual_stock_app_url_v1';
+
+        const DEFAULT_ITEMS = [
+            { sku: 'BRG-001', name: 'Bearing SKF 6205-2RS', category: 'Suku Cadang Mekanik', stock: 18, minStock: 5 },
+            { sku: 'BRG-002', name: 'Filter Oli Mesin Diesel', category: 'Perawatan Mesin', stock: 4, minStock: 5 },
+            { sku: 'BRG-003', name: 'Sarung Tangan Safety Cut-5', category: 'Alat Pelindung Diri', stock: 25, minStock: 8 },
+            { sku: 'BRG-004', name: 'Multimeter Digital Fluke', category: 'Alat Ukur Elektrikal', stock: 2, minStock: 2 },
+            { sku: 'BRG-005', name: 'Baut Baja M10 x 40mm (Box)', category: 'Fastener & Mur Baut', stock: 0, minStock: 3 }
+        ];
+
+        let inventory = [];
+        let logs = [];
+        let lastTransactionId = null;
+        let toastTimeout = null;
+        let confirmCallback = null;
+        let deferredInstallPrompt = null;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initPWASetup();
+            loadData();
+            renderAll();
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+        });
+
+        // ==================== SETUP PWA (MANIFEST & INSTALL) ====================
+        function generateAppIconDataUrl(size) {
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+
+            const radius = size * 0.22;
+            ctx.fillStyle = '#4f46e5';
+            ctx.beginPath();
+            ctx.moveTo(radius, 0);
+            ctx.lineTo(size - radius, 0);
+            ctx.quadraticCurveTo(size, 0, size, radius);
+            ctx.lineTo(size, size - radius);
+            ctx.quadraticCurveTo(size, size, size - radius, size);
+            ctx.lineTo(radius, size);
+            ctx.quadraticCurveTo(0, size, 0, size - radius);
+            ctx.lineTo(0, radius);
+            ctx.quadraticCurveTo(0, 0, radius, 0);
+            ctx.closePath();
+            ctx.fill();
+
+            // Simbol kotak paket sederhana
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(4, size * 0.06);
+            const pad = size * 0.25;
+            const box = size * 0.5;
+            ctx.strokeRect(pad, pad, box, box);
+
+            return canvas.toDataURL('image/png');
+        }
+
+        function initPWASetup() {
+            try {
+                const icon192 = generateAppIconDataUrl(192);
+                const icon512 = generateAppIconDataUrl(512);
+
+                const appleIconLink = document.getElementById('apple-touch-icon-link');
+                if (appleIconLink) appleIconLink.href = icon192;
+
+                const manifestObj = {
+                    name: 'StockMonitor - Pemantau Stok',
+                    short_name: 'StockMonitor',
+                    description: 'Aplikasi pemantau stok barang dan pengambilan manual.',
+                    start_url: window.location.href,
+                    display: 'standalone',
+                    orientation: 'portrait-primary',
+                    theme_color: '#0f172a',
+                    background_color: '#f8fafc',
+                    icons: [
+                        { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+                        { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+                    ]
+                };
+
+                const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: 'application/manifest+json' });
+                const manifestLink = document.getElementById('pwa-manifest-link');
+                if (manifestLink) manifestLink.href = URL.createObjectURL(manifestBlob);
+            } catch (e) {}
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+            });
+
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                closeInstallGuideModal();
+                showToast('info', 'Aplikasi Terpasang', 'StockMonitor berhasil ditambahkan ke layar utama.');
+            });
+        }
+
+        async function handleInstallClick() {
+            if (deferredInstallPrompt) {
+                try {
+                    deferredInstallPrompt.prompt();
+                    const { outcome } = await deferredInstallPrompt.userChoice;
+                    if (outcome === 'accepted') {
+                        deferredInstallPrompt = null;
+                        return;
+                    }
+                } catch (e) {}
+            }
+            const modal = document.getElementById('install-guide-modal');
+            const nativeBox = document.getElementById('pwa-native-prompt-box');
+            if (deferredInstallPrompt) {
+                nativeBox.classList.remove('hidden');
+            } else {
+                nativeBox.classList.add('hidden');
+            }
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeInstallGuideModal() {
+            const modal = document.getElementById('install-guide-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function triggerNativeInstallPrompt() {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+            closeInstallGuideModal();
+        }
+
+        // ==================== PENYIMPANAN & RENDER UTAMA ====================
+        function loadData() {
+            try {
+                const savedItems = localStorage.getItem(STORAGE_KEY_ITEMS);
+                const savedLogs = localStorage.getItem(STORAGE_KEY_LOGS);
+
+                inventory = savedItems ? JSON.parse(savedItems) : JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+                logs = savedLogs ? JSON.parse(savedLogs) : [];
+                if (!savedItems) saveData();
+            } catch (e) {
+                inventory = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+                logs = [];
+            }
+        }
+
+        function saveData() {
+            try {
+                localStorage.setItem(STORAGE_KEY_ITEMS, JSON.stringify(inventory));
+                localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs));
+            } catch (e) {}
+        }
+
+        function renderAll() {
+            updateDashboardStats();
+            updateCategoryFilterOptions();
+            renderInventory();
+            renderLogs();
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+        }
+
+        function updateDashboardStats() {
+            const totalItems = inventory.length;
+            const totalStock = inventory.reduce((sum, item) => sum + item.stock, 0);
+            const lowStockCount = inventory.filter(item => item.stock <= item.minStock).length;
+
+            document.getElementById('stat-total-items').textContent = totalItems;
+            document.getElementById('stat-total-stock').textContent = totalStock;
+            document.getElementById('stat-low-stock').textContent = lowStockCount;
+        }
+
+        function updateCategoryFilterOptions() {
+            const select = document.getElementById('filter-category');
+            const currentVal = select.value;
+            const categories = [...new Set(inventory.map(i => i.category).filter(Boolean))].sort();
+
+            select.innerHTML = `<option value="ALL">Semua Kategori</option>` +
+                categories.map(cat => `<option value="${escapeHTML(cat)}">${escapeHTML(cat)}</option>`).join('');
+
+            if (categories.includes(currentVal)) {
+                select.value = currentVal;
+            }
+        }
+
+        function renderInventory() {
+            const grid = document.getElementById('inventory-grid');
+            const searchQuery = document.getElementById('search-inventory').value.toLowerCase().trim();
+            const categoryFilter = document.getElementById('filter-category').value;
+            const statusFilter = document.getElementById('filter-status').value;
+
+            const filtered = inventory.filter(item => {
+                const matchesSearch = item.name.toLowerCase().includes(searchQuery) ||
+                                      item.sku.toLowerCase().includes(searchQuery) ||
+                                      (item.category && item.category.toLowerCase().includes(searchQuery));
+                if (!matchesSearch) return false;
+
+                if (categoryFilter !== 'ALL' && item.category !== categoryFilter) return false;
+
+                if (statusFilter === 'EMPTY') return item.stock === 0;
+                if (statusFilter === 'LOW') return item.stock > 0 && item.stock <= item.minStock;
+                if (statusFilter === 'SAFE') return item.stock > item.minStock;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full py-12 px-4 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                        <p class="text-sm font-medium text-slate-500">Tidak ada barang yang cocok dengan pencarian atau filter.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(item => {
+                const isOutOfStock = item.stock === 0;
+                const isLowStock = item.stock > 0 && item.stock <= item.minStock;
+
+                let statusBadge = '';
+                let stockColorClass = 'text-emerald-600';
+                if (isOutOfStock) {
+                    statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">Stok Habis</span>`;
+                    stockColorClass = 'text-rose-600';
+                } else if (isLowStock) {
+                    statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">Menipis (Min ${item.minStock})</span>`;
+                    stockColorClass = 'text-amber-600';
+                } else {
+                    statusBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">Tersedia</span>`;
+                }
+
+                return `
+                    <div class="bg-white border border-slate-200 hover:border-indigo-200 rounded-2xl p-4 flex flex-col justify-between gap-4 shadow-2xs transition">
+                        <!-- Bagian Atas: Kode, Kategori, Edit/Hapus -->
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span class="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md shrink-0">${escapeHTML(item.sku)}</span>
+                                    <span class="text-[11px] text-slate-500 truncate">${escapeHTML(item.category || 'Umum')}</span>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button onclick="openEditModal('${escapeHTML(item.sku)}')" title="Edit Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+                                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                    <button onclick="deleteItem('${escapeHTML(item.sku)}')" title="Hapus Barang" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer">
+                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <h3 class="text-base font-bold text-slate-900 leading-snug line-clamp-2">${escapeHTML(item.name)}</h3>
+                        </div>
+
+                        <!-- Bagian Tengah: Sisa Stok & Status -->
+                        <div class="bg-slate-50 rounded-xl px-3.5 py-2.5 flex items-center justify-between border border-slate-100">
+                            <div>
+                                <p class="text-[11px] font-medium text-slate-500">Sisa Stok</p>
+                                <div class="flex items-baseline gap-1">
+                                    <span class="text-2xl font-extrabold ${stockColorClass}">${item.stock}</span>
+                                    <span class="text-xs text-slate-500 font-medium">unit</span>
+                                </div>
+                            </div>
+                            <div>${statusBadge}</div>
+                        </div>
+
+                        <!-- Bagian Bawah: Tombol Utama Ambil Barang (-1) & Tambah (+1) -->
+                        <div class="flex items-center gap-2 pt-0.5">
+                            <button type="button" 
+                                onclick="adjustStock('${escapeHTML(item.sku)}', 'OUT')" 
+                                ${isOutOfStock ? 'disabled' : ''}
+                                class="flex-1 py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition ${
+                                    isOutOfStock 
+                                        ? 'bg-slate-100 text-slate-400 cursor-not-allowed' 
+                                        : 'bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white shadow-xs cursor-pointer'
+                                }">
+                                <i data-lucide="minus-circle" class="w-4 h-4"></i>
+                                <span>${isOutOfStock ? 'Stok Habis' : 'Ambil Barang (-1)'}</span>
+                            </button>
+
+                            <button type="button" 
+                                onclick="adjustStock('${escapeHTML(item.sku)}', 'IN')" 
+                                title="Tambah Stok (+1)"
+                                class="py-3 px-3.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-[0.98] text-emerald-700 border border-emerald-200 font-bold text-sm flex items-center justify-center gap-1 transition cursor-pointer">
+                                <i data-lucide="plus" class="w-4 h-4"></i>
+                                <span>1</span>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderLogs() {
+            const tbody = document.getElementById('logs-table-body');
+
+            if (logs.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="py-8 px-4 text-center text-slate-400 text-xs">
+                            Belum ada transaksi pengambilan atau penambahan stok.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = logs.slice(0, 60).map(log => {
+                const dateObj = new Date(log.timestamp);
+                const timeStr = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                const isOut = log.action === 'OUT';
+
+                return `
+                    <tr class="hover:bg-slate-50/80">
+                        <td class="py-3 px-3.5 text-slate-500 font-mono text-xs whitespace-nowrap">${timeStr}</td>
+                        <td class="py-3 px-3.5">
+                            <span class="font-semibold text-slate-900 block">${escapeHTML(log.name)}</span>
+                            <span class="text-[11px] font-mono text-slate-400">${escapeHTML(log.sku)}</span>
+                        </td>
+                        <td class="py-3 px-3.5 whitespace-nowrap">
+                            ${isOut 
+                                ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-rose-100 text-rose-700">-1 Ambil</span>`
+                                : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700">+1 Tambah</span>`
+                            }
+                        </td>
+                        <td class="py-3 px-3.5 text-xs text-slate-600 whitespace-nowrap">${escapeHTML(log.taker || '-')}</td>
+                        <td class="py-3 px-3.5 text-right font-extrabold text-slate-900">${log.remainingStock}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // ==================== LOGIKA PENGURANGAN & PENAMBAHAN STOK MANUAL ====================
+        function adjustStock(sku, actionType) {
+            const item = inventory.find(i => i.sku === sku);
+            if (!item) return;
+
+            if (actionType === 'OUT' && item.stock <= 0) {
+                showToast('error', 'Stok Habis', `Stok ${item.name} sudah 0 unit.`, false);
+                return;
+            }
+
+            const delta = actionType === 'OUT' ? -1 : 1;
+            item.stock += delta;
+
+            const takerInput = document.getElementById('global-taker-name');
+            const takerName = takerInput ? takerInput.value.trim() : '';
+
+            const txId = 'TX-' + Date.now();
+            const logEntry = {
+                id: txId,
+                timestamp: new Date().toISOString(),
+                sku: item.sku,
+                name: item.name,
+                action: actionType,
+                delta: delta,
+                remainingStock: item.stock,
+                taker: takerName || 'Pengguna'
+            };
+
+            logs.unshift(logEntry);
+            lastTransactionId = txId;
+
+            saveData();
+            renderAll();
+
+            if (actionType === 'OUT') {
+                const lowNote = item.stock <= item.minStock ? ' (Stok menipis!)' : '';
+                showToast(
+                    'out',
+                    `Diambil (-1): ${item.name}`,
+                    `Sisa stok sekarang ${item.stock} unit${lowNote}.`,
+                    true
+                );
+            } else {
+                showToast(
+                    'in',
+                    `Ditambah (+1): ${item.name}`,
+                    `Total stok sekarang ${item.stock} unit.`,
+                    true
+                );
+            }
+        }
+
+        function undoLastTransaction() {
+            if (!lastTransactionId) return;
+
+            const txIndex = logs.findIndex(l => l.id === lastTransactionId);
+            if (txIndex === -1) return;
+
+            const tx = logs[txIndex];
+            const item = inventory.find(i => i.sku === tx.sku);
+            if (item) {
+                item.stock -= tx.delta;
+                if (item.stock < 0) item.stock = 0;
+            }
+
+            logs.splice(txIndex, 1);
+            lastTransactionId = null;
+
+            saveData();
+            renderAll();
+
+            showToast('info', 'Tindakan Dibatalkan', `Stok ${tx.name} dikembalikan ke jumlah sebelumnya.`, false);
+        }
+
+        function showToast(type, title, desc, canUndo = false) {
+            const container = document.getElementById('toast-container');
+            const iconBox = document.getElementById('toast-icon-box');
+            const titleEl = document.getElementById('toast-title');
+            const descEl = document.getElementById('toast-desc');
+            const undoBtn = document.getElementById('toast-undo-btn');
+
+            titleEl.textContent = title;
+            descEl.textContent = desc;
+
+            if (type === 'out') {
+                iconBox.className = 'w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 mt-0.5';
+                iconBox.innerHTML = `<i data-lucide="minus-circle" class="w-5 h-5"></i>`;
+            } else if (type === 'in') {
+                iconBox.className = 'w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 mt-0.5';
+                iconBox.innerHTML = `<i data-lucide="plus-circle" class="w-5 h-5"></i>`;
+            } else {
+                iconBox.className = 'w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center shrink-0 mt-0.5';
+                iconBox.innerHTML = `<i data-lucide="info" class="w-5 h-5"></i>`;
+            }
+
+            if (canUndo) {
+                undoBtn.classList.remove('hidden');
+            } else {
+                undoBtn.classList.add('hidden');
+            }
+
+            container.classList.remove('hidden');
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                container.classList.add('hidden');
+            }, 5000);
+        }
+
+        // ==================== QR AKSES APLIKASI (TUNGGAL) ====================
+        function getDefaultAppUrl() {
+            const saved = localStorage.getItem(STORAGE_KEY_APP_URL);
+            if (saved && saved.trim() !== '') return saved.trim();
+            return window.location.origin + window.location.pathname;
+        }
+
+        function isSandboxedOrLocalUrl(urlStr) {
+            return !urlStr.startsWith('https://') ||
+                   urlStr.includes('localhost') ||
+                   urlStr.includes('127.0.0.1') ||
+                   urlStr.includes('.scf') ||
+                   urlStr.includes('usercontent.goog') ||
+                   window.self !== window.top;
+        }
+
+        function openAppQRModal() {
+            const modal = document.getElementById('app-qr-modal');
+            const input = document.getElementById('app-qr-url-input');
+            if (!input.value.trim()) {
+                input.value = getDefaultAppUrl();
+            }
+            regenerateAppQRCode();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeAppQRModal() {
+            const modal = document.getElementById('app-qr-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function resetAppQRUrlToCurrent() {
+            const current = window.location.origin + window.location.pathname;
+            document.getElementById('app-qr-url-input').value = current;
+            regenerateAppQRCode();
+        }
+
+        function regenerateAppQRCode() {
+            const input = document.getElementById('app-qr-url-input');
+            const warningBox = document.getElementById('sandbox-url-warning');
+            const targetUrl = input.value.trim() || getDefaultAppUrl();
+
+            try {
+                localStorage.setItem(STORAGE_KEY_APP_URL, targetUrl);
+            } catch (e) {}
+
+            if (isSandboxedOrLocalUrl(targetUrl)) {
+                warningBox.classList.remove('hidden');
+            } else {
+                warningBox.classList.add('hidden');
+            }
+
+            const container = document.getElementById('app-qrcode-container');
+            container.innerHTML = '';
+
+            new QRCode(container, {
+                text: targetUrl,
+                width: 184,
+                height: 184,
+                colorDark: '#0f172a',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.M
+            });
+        }
+
+        function downloadAppQRImage() {
+            const canvas = document.querySelector('#app-qrcode-container canvas');
+            if (!canvas) return;
+
+            const link = document.createElement('a');
+            link.download = 'QR_Akses_Aplikasi_StockMonitor.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+
+        // ==================== MODAL TAMBAH / EDIT BARANG ====================
+        function openAddModal() {
+            document.getElementById('item-modal-title').textContent = 'Tambah Barang Baru';
+            document.getElementById('edit-item-original-sku').value = '';
+            document.getElementById('item-form').reset();
+            generateRandomSKU();
+
+            const modal = document.getElementById('item-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function openEditModal(sku) {
+            const item = inventory.find(i => i.sku === sku);
+            if (!item) return;
+
+            document.getElementById('item-modal-title').textContent = 'Edit Data Barang';
+            document.getElementById('edit-item-original-sku').value = item.sku;
+            document.getElementById('input-sku').value = item.sku;
+            document.getElementById('input-name').value = item.name;
+            document.getElementById('input-category').value = item.category || '';
+            document.getElementById('input-stock').value = item.stock;
+            document.getElementById('input-min-stock').value = item.minStock;
+
+            const modal = document.getElementById('item-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeItemModal() {
+            const modal = document.getElementById('item-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function generateRandomSKU() {
+            const nextNum = inventory.length + 1;
+            const padded = String(nextNum).padStart(3, '0');
+            const candidate = `BRG-${padded}`;
+            const exists = inventory.some(i => i.sku === candidate);
+            document.getElementById('input-sku').value = exists
+                ? `BRG-${Math.floor(100 + Math.random() * 900)}`
+                : candidate;
+        }
+
+        function saveItemForm(event) {
+            event.preventDefault();
+            const originalSku = document.getElementById('edit-item-original-sku').value;
+            const sku = document.getElementById('input-sku').value.trim().toUpperCase();
+            const name = document.getElementById('input-name').value.trim();
+            const category = document.getElementById('input-category').value.trim() || 'Umum';
+            const stock = parseInt(document.getElementById('input-stock').value, 10) || 0;
+            const minStock = parseInt(document.getElementById('input-min-stock').value, 10) || 1;
+
+            const duplicate = inventory.some(i => i.sku.toUpperCase() === sku && i.sku !== originalSku);
+            if (duplicate) {
+                showToast('error', 'Kode SKU Duplikat', `Kode "${sku}" sudah digunakan barang lain.`, false);
+                return;
+            }
+
+            if (originalSku) {
+                const idx = inventory.findIndex(i => i.sku === originalSku);
+                if (idx !== -1) {
+                    inventory[idx] = { sku, name, category, stock, minStock };
+                }
+                showToast('info', 'Barang Diperbarui', `Data ${name} berhasil disimpan.`, false);
+            } else {
+                inventory.unshift({ sku, name, category, stock, minStock });
+                showToast('in', 'Barang Ditambahkan', `${name} berhasil masuk ke daftar stok.`, false);
+            }
+
+            saveData();
+            renderAll();
+            closeItemModal();
+        }
+
+        function deleteItem(sku) {
+            const item = inventory.find(i => i.sku === sku);
+            if (!item) return;
+
+            showConfirmModal(
+                'Hapus Barang?',
+                `Barang "${item.name}" (${item.sku}) akan dihapus dari daftar stok.`,
+                () => {
+                    inventory = inventory.filter(i => i.sku !== sku);
+                    saveData();
+                    renderAll();
+                    showToast('info', 'Barang Dihapus', `${item.name} telah dihapus.`, false);
+                }
+            );
+        }
+
+        // ==================== EKSPOR CSV & RESET ====================
+        function exportLogsCSV() {
+            if (logs.length === 0) {
+                showToast('info', 'Log Kosong', 'Belum ada riwayat mutasi untuk diekspor.', false);
+                return;
+            }
+            const headers = ['Waktu', 'Kode_SKU', 'Nama_Barang', 'Aksi', 'Perubahan', 'Pengambil', 'Sisa_Stok'];
+            const rows = logs.map(l => [
+                `"${new Date(l.timestamp).toLocaleString('id-ID')}"`,
+                l.sku,
+                `"${l.name}"`,
+                l.action === 'OUT' ? 'Ambil' : 'Tambah',
+                l.delta,
+                `"${l.taker || '-'}"`,
+                l.remainingStock
+            ].join(','));
+
+            const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', 'log_mutasi_stok.csv');
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function confirmResetData() {
+            showConfirmModal(
+                'Reset ke Data Demo Awal?',
+                'Semua perubahan stok dan riwayat akan dikembalikan ke 5 data contoh awal.',
+                () => {
+                    inventory = JSON.parse(JSON.stringify(DEFAULT_ITEMS));
+                    logs = [];
+                    lastTransactionId = null;
+                    saveData();
+                    renderAll();
+                    showToast('info', 'Data Direset', 'Daftar stok dikembalikan ke data awal.', false);
+                }
+            );
+        }
+
+        function showConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            confirmCallback = onConfirm;
+
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            document.getElementById('confirm-yes-btn').onclick = () => {
+                if (confirmCallback) confirmCallback();
+                closeConfirmModal();
+            };
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            confirmCallback = null;
+        }
+
+        function escapeHTML(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>
